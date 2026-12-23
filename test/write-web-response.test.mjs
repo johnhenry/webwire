@@ -456,3 +456,156 @@ test("an already-consumed body is reported and gets a 500 instead of rejecting",
     server.close();
   }
 });
+
+// Resolves with how the client saw the response end: "end" (complete) or
+// "error"/"aborted" (connection destroyed).
+const outcomeOf = (port) =>
+  new Promise((resolve) => {
+    const req = http.request({ port, agent: false }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("error", () => resolve({ how: "error", res }));
+      res.on("aborted", () => resolve({ how: "aborted", res }));
+      res.on("end", () => resolve({ how: "end", res, body: Buffer.concat(chunks).toString() }));
+    });
+    req.on("error", () => resolve({ how: "error" }));
+    req.end();
+  });
+
+test("a trailers promise that rejects is reported to onError and gets a 500 when nothing was sent yet", async () => {
+  const errors = [];
+  const settled = deferred();
+  const server = await listenWith(async (req, res) => {
+    const response = new Response("hello");
+    setTrailers(response, new Promise((_, reject) => setTimeout(() => reject(new Error("trailer failed")), 20)));
+    settled.resolve(
+      await writeWebResponse(response, res, { bufferLimit: 1024, onError: (e) => errors.push(e) }).then(
+        () => "resolved",
+        () => "rejected"
+      )
+    );
+  });
+  try {
+    const { how, res, body } = await outcomeOf(server.address().port);
+    assert.equal(await settled.promise, "resolved");
+    assert.equal(how, "end");
+    assert.equal(res.statusCode, 500);
+    assert.equal(body, "Internal Server Error");
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].message, "trailer failed");
+  } finally {
+    server.close();
+  }
+});
+
+test("a trailers promise that rejects after the body was streamed destroys the connection", async () => {
+  const errors = [];
+  const settled = deferred();
+  const server = await listenWith(async (req, res) => {
+    let n = 0;
+    const body = new ReadableStream({
+      async pull(controller) {
+        if (n++ < 2) controller.enqueue(new TextEncoder().encode("chunk"));
+        else controller.close();
+      },
+    });
+    const response = new Response(body);
+    setTrailers(response, new Promise((_, reject) => setTimeout(() => reject(new Error("trailer failed")), 20)));
+    settled.resolve(
+      await writeWebResponse(response, res, { onError: (e) => errors.push(e) }).then(
+        () => "resolved",
+        () => "rejected"
+      )
+    );
+  });
+  try {
+    const { how } = await outcomeOf(server.address().port);
+    assert.equal(await settled.promise, "resolved");
+    assert.notEqual(how, "end");
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].message, "trailer failed");
+  } finally {
+    server.close();
+  }
+});
+
+test("a trailers promise that rejects while the body is still streaming is handled, not left unhandled", async () => {
+  const errors = [];
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  const server = await listenWith(async (req, res) => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("first"));
+        setTimeout(() => controller.close(), 100);
+      },
+    });
+    const response = new Response(body);
+    setTrailers(response, Promise.reject(new Error("early trailer failure")));
+    await writeWebResponse(response, res, { onError: (e) => errors.push(e) });
+  });
+  try {
+    const { how } = await outcomeOf(server.address().port);
+    assert.notEqual(how, "end");
+    assert.deepEqual(unhandled, []);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].message, "early trailer failure");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    server.close();
+  }
+});
+
+test("a rejected trailers promise is not left unhandled when the body fails first", async () => {
+  const errors = [];
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  const server = await listenWith(async (req, res) => {
+    const body = new ReadableStream({
+      pull(controller) {
+        controller.error(new Error("boom"));
+      },
+    });
+    const response = new Response(body);
+    setTrailers(response, Promise.reject(new Error("trailer failed")));
+    await writeWebResponse(response, res, { onError: (e) => errors.push(e) });
+  });
+  try {
+    const { res } = await get(server.address().port);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(res.statusCode, 500);
+    assert.deepEqual(unhandled, []);
+    assert.deepEqual(errors.map((e) => e.message), ["boom"]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    server.close();
+  }
+});
+
+test("a trailer value Node refuses to send is reported to onError instead of rejecting", async () => {
+  const errors = [];
+  const settled = deferred();
+  const server = await listenWith(async (req, res) => {
+    const response = new Response("hello");
+    setTrailers(response, { "x-ok": "fine", "x-bad": "a\u0001b" });
+    settled.resolve(
+      await writeWebResponse(response, res, { bufferLimit: 1024, onError: (e) => errors.push(e) }).then(
+        () => "resolved",
+        () => "rejected"
+      )
+    );
+  });
+  try {
+    const { how, res } = await outcomeOf(server.address().port);
+    assert.equal(await settled.promise, "resolved");
+    assert.equal(how, "end");
+    assert.equal(res.statusCode, 500);
+    assert.deepEqual(res.trailers, {});
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, "ERR_INVALID_CHAR");
+  } finally {
+    server.close();
+  }
+});

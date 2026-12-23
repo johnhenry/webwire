@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import { toNodeListener } from "../lib/to-node-listener.mjs";
+import { setTrailers } from "../lib/trailers.mjs";
 
 const withServer = async (listener, run) => {
   const server = http.createServer(listener);
@@ -158,6 +159,59 @@ test("bufferLimit is passed through to writeWebResponse()", async () => {
       const { res, body } = await request(port);
       assert.equal(res.headers["content-length"], String(body.length));
       assert.deepEqual(JSON.parse(body), { ok: true });
+    }
+  );
+});
+
+test("a response header value Node refuses to send gets a 500 and is reported, not an unhandled rejection", async () => {
+  const errors = [];
+  let settled;
+  const listener = toNodeListener(
+    () => new Response("x", { headers: { "x-ok": "1", "x-a": "a\u0001b" } }),
+    { onError: (e) => errors.push(e) }
+  );
+  await withServer(
+    (req, res) => {
+      settled = listener(req, res).then(
+        () => "resolved",
+        () => "rejected"
+      );
+    },
+    async (port) => {
+      const { res, body } = await request(port);
+      assert.equal(await settled, "resolved");
+      assert.equal(res.statusCode, 500);
+      assert.equal(res.headers["x-ok"], undefined);
+      assert.equal(body, "Internal Server Error");
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].code, "ERR_INVALID_CHAR");
+    }
+  );
+});
+
+test("a rejected trailers promise through the listener is reported and gets a 500", async () => {
+  const errors = [];
+  let settled;
+  const listener = toNodeListener(
+    () => {
+      const response = new Response(null);
+      setTrailers(response, Promise.reject(new Error("trailer failed")));
+      return response;
+    },
+    { onError: (e) => errors.push(e) }
+  );
+  await withServer(
+    (req, res) => {
+      settled = listener(req, res).then(
+        () => "resolved",
+        () => "rejected"
+      );
+    },
+    async (port) => {
+      const { res } = await request(port);
+      assert.equal(await settled, "resolved");
+      assert.equal(res.statusCode, 500);
+      assert.deepEqual(errors.map((e) => e.message), ["trailer failed"]);
     }
   );
 });
