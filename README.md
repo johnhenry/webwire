@@ -181,6 +181,12 @@ Body handling:
 - A body that fails before its first byte is written (headers not yet sent)
   gets a plain `500 Internal Server Error` instead of a dropped connection.
   After the first byte, the connection is destroyed.
+- Trailers that fail are handled the same way: a `setTrailers()` promise
+  that rejects, or trailers Node refuses to send (an invalid name or
+  value), are reported to `onError`, then a 500 if nothing has been sent
+  yet, else the connection is destroyed. For a real `Response` with a
+  non-empty body the headers are already sent by then, unless
+  `bufferLimit` held the body back.
 - `options.bufferLimit` (bytes, default `0`) buffers that much of a streamed
   body; if it ends within the limit it is sent with `content-length`
   instead of chunked, like `res.end(string)`. Skipped when the response
@@ -207,8 +213,11 @@ immediately without touching `res`, leaving the upgrade to whatever handled
 it already.
 
 - `options.onError` (`(error: Error) => void`) — called (not thrown) when
-  the response body fails (before or after headers are sent). Client
-  disconnects are not reported. Defaults to `console.error`.
+  the response body or its trailers fail (before or after headers are
+  sent). Client disconnects are not reported. Defaults to `console.error`.
+  A header Node refuses to set (`Headers` accepts some values that Node
+  does not) still makes `writeWebResponse()` reject, before anything is
+  sent; `toNodeListener()` turns that into a 500.
 - `options.method` (`string`) — the request method; `HEAD` skips the body.
   Defaults to `res.req?.method`.
 - `options.bufferLimit` (`number`, default `0`) — see above.
@@ -246,13 +255,16 @@ server.
   response gets `500 Internal Server Error`. An `AbortError` thrown after
   the client disconnected is not reported; the connection is just closed.
 - The response is written by `writeWebResponse()`, so HEAD skips the body
-  and client aborts aren't reported.
+  and client aborts aren't reported. If `writeWebResponse()` rejects (a
+  response header Node refuses to send), the error is reported and the
+  client gets a 500, or a closed connection if headers were already sent.
 
 The handler's second argument is connection info, in the spirit of Deno's
 `serve()` `info`, so handlers don't need `attachRaw`:
 `{ remoteAddress, remotePort, localAddress, localPort, encrypted }`.
 
-Options: `onError` (called for the 400 case, handler errors and body errors;
+Options: `onError` (called for the 400 case, handler errors, body and
+trailer errors, and a response that cannot be written;
 defaults to `console.error`), and `hostHeaders`, `attachRaw` (passed to
 `toWebRequest()`) and `bufferLimit` (passed to `writeWebResponse()`).
 
@@ -286,10 +298,9 @@ How these packages actually relate to webwire, as of the published versions:
   `leserve/node-request`). It has no direct dependency on this package. It
   was the original evidence that this conversion logic had reuse value
   independent of "being a server."
-- **[`@johnhenry/dialback`](https://github.com/johnhenry/dialback)** — the
-  published `@johnhenry/dialback@0.0.3` does **not** depend on webwire (its
-  only dependency is `ws`); the dialback repo's `main` branch lists
-  `@johnhenry/webwire@^0.0.0`, but that is not yet released. Its `Server` had
+- **[`@johnhenry/dialback`](https://github.com/johnhenry/dialback)** —
+  published `@johnhenry/dialback@0.1.0` depends on
+  `@johnhenry/webwire@^0.0.0`. Its `Server` had
   independently reimplemented both `toWebRequest` (with one deliberate
   difference: `X-Forwarded-Host` priority, which `hostHeaders` can now
   express) and `writeWebResponse` (whose `Object.fromEntries(response.headers)`
