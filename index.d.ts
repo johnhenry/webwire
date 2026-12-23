@@ -30,8 +30,8 @@ export declare function toWebResponse(
 
 export interface WriteWebResponseOptions {
   /**
-   * Called (not thrown) when the response body fails. Client disconnects
-   * are not reported. Defaults to console.error.
+   * Called (not thrown) when the response body or its trailers fail.
+   * Client disconnects are not reported. Defaults to console.error.
    */
   onError?: (error: Error) => void;
   /** Request method; HEAD skips (cancels) the body. Defaults to `res.req?.method`. */
@@ -58,7 +58,7 @@ export interface NodeListenerInfo {
 }
 
 export interface ToNodeListenerOptions {
-  /** Called for a bad request URL (400), a handler error (500) or a body error. Defaults to console.error. */
+  /** Called for a bad request URL (400), a handler error (500), a body or trailers error, or a response that cannot be written (500). Defaults to console.error. */
   onError?: (error: Error) => void;
   hostHeaders?: string[];
   attachRaw?: boolean;

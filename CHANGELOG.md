@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+Crash fixes from the 2026-12 audit. No API changes. (Rename this heading
+to the version and date when `package.json` is bumped.)
+
+### Fixed
+
+- **A rejected trailers promise made `writeWebResponse()` reject and left
+  the response open**, so the client hung; under `toNodeListener()` it was
+  an unhandled rejection, which exits the process. A `setTrailers()`
+  promise that rejects, and trailers Node refuses to send, are now
+  reported to `onError`, followed by a `500 Internal Server Error` if
+  nothing has been sent yet, else a destroyed connection. Trailers are
+  checked before any is stored, so a bad one does not send the others.
+  Fixed in 71015c2.
+- **A trailers promise that rejected before the body finished was an
+  unhandled rejection**, even with `try`/`catch` around
+  `writeWebResponse()`, and so was one whose body failed first.
+  `setTrailers()` now marks the promise as handled; `writeWebResponse()`
+  still reports the rejection when it reaches the trailers. Fixed in
+  71015c2.
+- **`toNodeListener()` did not catch a `writeWebResponse()` rejection.** A
+  response header that `Headers` accepts but Node refuses to send exited
+  the process. It is now reported to `onError` and the client gets a 500.
+  Fixed in 71015c2.
+
+### Docs
+
+- README Family: published `@johnhenry/dialback@0.1.0` depends on
+  `@johnhenry/webwire@^0.0.0` (the text still described `0.0.3`).
+  `AGENTS.md` no longer says the package is four functions.
+
 ## 0.1.0 (2026-10-24)
 
 Fixes and additions from testing `0.0.1` as the Node adapter for p2pws

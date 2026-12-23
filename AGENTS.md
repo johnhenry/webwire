@@ -3,8 +3,9 @@
 `@johnhenry/webwire` — converts between Node.js's raw `http`/`https`
 objects and the standard Web Fetch API (`Request`/`Response`). Single
 package, Node >= 26 (family policy; run tests with Node 26 -- on 24.9 `node --test test/` fails to start), `node --test test/` (`npm test`), ships source
-directly — no build step. Four small, dependency-free functions; see
-README.md's table for which is which.
+directly — no build step. Four small, dependency-free conversion functions,
+`toNodeListener()` (which composes the server-side pair) and the
+`setTrailers()`/`getTrailers()` pair; see README.md's table for which is which.
 
 `CLAUDE.md` in this directory is a symlink to this file.
 
@@ -31,8 +32,9 @@ README.md's table for which is which.
   brackets from `hostname`, and emits `set-cookie` as an array.** Keep
   `index.d.ts` in step with the runtime; the 0.0.0 types lied about `port`.
 - **Don't claim webwire consumers beyond what's published.** leserve
-  (`0.1.0`, `^0.0.0`) depends on it; servant only transitively; published
-  dialback does not; a private app's use doesn't count. Re-check with `npm view`
+  (`0.1.0`) and dialback (`0.1.0`) depend on it, both as `^0.0.0`, which
+  resolves to exactly `0.0.0`; servant only transitively; a private app's
+  use doesn't count. Re-check with `npm view`
   before editing the README Family section.
 
 - **A real `Response` cannot hold status 101.** The Fetch spec's
