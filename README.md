@@ -289,18 +289,18 @@ that Node treats the `test/` directory as a module path.
 How these packages actually relate to webwire, as of the published versions:
 
 - **[`@johnhenry/leserve`](https://github.com/johnhenry/leserve)** — the
-  real consumer. Published `@johnhenry/leserve@0.1.0` depends on
-  `@johnhenry/webwire@^0.0.0`. It originally had `toWebRequest`/`toWebResponse`
+  real consumer. `@johnhenry/leserve@0.1.0` depends on
+  `@johnhenry/webwire@^0.0.0`, later versions on `^0.1.0`. It originally had `toWebRequest`/`toWebResponse`
   as its own `node-request.mjs`/`node-to-web.mjs`, with `writeWebResponse`'s
   logic inlined in `serve.mjs`, which is where this code was extracted from.
-- **[`@johnhenry/servant`](https://github.com/johnhenry/servant)** — reaches
-  webwire only transitively, through `leserve` (it uses `toWebRequest` via
-  `leserve/node-request`). It has no direct dependency on this package. It
+- **[`@johnhenry/servant`](https://github.com/johnhenry/servant)** — uses
+  `toWebRequest`. Up to `0.3.0` it gets it through `leserve/node-request`;
+  later versions depend on this package directly. It
   was the original evidence that this conversion logic had reuse value
   independent of "being a server."
 - **[`@johnhenry/dialback`](https://github.com/johnhenry/dialback)** —
-  published `@johnhenry/dialback@0.1.0` depends on
-  `@johnhenry/webwire@^0.0.0`. Its `Server` had
+  `@johnhenry/dialback@0.2.0` depends on
+  `@johnhenry/webwire@^0.1.0`. Its `Server` had
   independently reimplemented both `toWebRequest` (with one deliberate
   difference: `X-Forwarded-Host` priority, which `hostHeaders` can now
   express) and `writeWebResponse` (whose `Object.fromEntries(response.headers)`
