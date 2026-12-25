@@ -2,10 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.1.1 (2026-12-25)
 
-Crash fixes from the 2026-12 audit. No API changes. (Rename this heading
-to the version and date when `package.json` is bumped.)
+Crash fixes from the 2026-12 audit. No API changes.
 
 ### Fixed
 
@@ -30,9 +29,8 @@ to the version and date when `package.json` is bumped.)
 
 ### Docs
 
-- README Family: published `@johnhenry/dialback@0.1.0` depends on
-  `@johnhenry/webwire@^0.0.0` (the text still described `0.0.3`).
-  `AGENTS.md` no longer says the package is four functions.
+- README Family: which versions of `leserve`, `servant` and `dialback`
+  depend on this package, and with what range. `AGENTS.md` no longer says the package is four functions.
 
 ## 0.1.0 (2026-10-24)
 
