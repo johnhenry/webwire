@@ -80,6 +80,11 @@ directly — no build step. Four small, dependency-free conversion functions,
 
 ## Releases
 
-Bump `version` in `package.json` in a PR, add a dated `CHANGELOG.md` entry (`## <version> (<YYYY-MM-DD>)`, each fix citing its commit sha, no Unreleased section),
-merge, then `gh release create v<version>` (fires
-`.github/workflows/publish.yml`, gated on `npm test`).
+`main` is the release branch. Bump `version` in `package.json` and add the
+dated `CHANGELOG.md` entry (`## <version> (<YYYY-MM-DD>)`, each fix citing its
+commit sha, no Unreleased section) in a PR; merging it releases.
+`.github/workflows/publish.yml` runs on every push to `main` (and manually via
+`workflow_dispatch`): it gates on `npm test`, then publishes if that version is
+not on npm yet, and does nothing otherwise. After publishing, the workflow
+creates the `v<version>` tag and the GitHub Release itself; do not push a tag
+or run `gh release create` by hand -- nothing listens for either.
