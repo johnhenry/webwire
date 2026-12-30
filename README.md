@@ -190,17 +190,19 @@ Body handling:
 - `options.bufferLimit` (bytes, default `0`) buffers that much of a streamed
   body; if it ends within the limit it is sent with `content-length`
   instead of chunked, like `res.end(string)`. Skipped when the response
-  already has a `content-length` or carries trailers. Leave it at `0` for
-  streams that must flush immediately (server-sent events).
+  already has a `content-length`, carries trailers or has a `trailer`
+  header. Leave it at `0` for streams that must flush immediately
+  (server-sent events).
 
 Works with `node:http2` compatibility-API responses too; HTTP/2 has no
 reason phrase, so `statusText` is not written there.
 
 Caveats:
 
-- Trailers are dropped when the response has a `content-length` header: HTTP
-  requires chunked encoding for trailers, and Node does not send them
-  otherwise.
+- HTTP/1.1 requires chunked encoding for trailers. A response that is not
+  chunked is sent without its trailers and without its `trailer` header:
+  one with a `content-length` header, one to an HTTP/1.0 client, and one
+  without a body because of `HEAD`, 204 or 304. HTTP/2 is not affected.
 - Hop-by-hop headers (`connection`, `transfer-encoding`, `keep-alive`, ...)
   pass through untouched. Stripping them is the caller's job when building a
   proxy; this package has no opt-in strip.
