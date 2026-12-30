@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import { writeWebResponse } from "../lib/write-web-response.mjs";
 import { setTrailers } from "../lib/trailers.mjs";
 
@@ -608,4 +609,118 @@ test("a trailer value Node refuses to send is reported to onError instead of rej
   } finally {
     server.close();
   }
+});
+
+// Sends a raw request and resolves with everything the server sent. Rejects
+// if the connection is still open after 2 s: these responses used to hang.
+const raw = (port, lines) =>
+  new Promise((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1", () => socket.write(lines.join("\r\n") + "\r\n\r\n"));
+    let data = "";
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error(`no complete response within 2 s, got ${JSON.stringify(data)}`));
+    }, 2000);
+    socket.setEncoding("latin1");
+    socket.on("data", (d) => (data += d));
+    socket.on("error", reject);
+    socket.on("close", () => {
+      clearTimeout(timer);
+      resolve(data);
+    });
+  });
+
+const http11 = (method = "GET") => [`${method} / HTTP/1.1`, "host: x", "connection: close"];
+const http10 = ["GET / HTTP/1.0", "host: x"];
+const twoChunks = () =>
+  new ReadableStream({
+    async start(controller) {
+      controller.enqueue(new TextEncoder().encode("hel"));
+      await new Promise((r) => setTimeout(r, 10));
+      controller.enqueue(new TextEncoder().encode("lo"));
+      controller.close();
+    },
+  });
+
+for (const [name, request, body, init, options, expected] of [
+  ["content-length", http11(), "hello", { headers: { "content-length": "5" } }, {}, "hello"],
+  ["content-length and a streamed body", http11(), twoChunks, { headers: { "content-length": "5" } }, {}, "hello"],
+  ["an HTTP/1.0 client", http10, "hello", {}, {}, "hello"],
+  ["an HTTP/1.0 client and a streamed body", http10, twoChunks, {}, {}, "hello"],
+  ["an HTTP/1.0 client and no body", http10, null, {}, {}, ""],
+  ["a HEAD request", http11("HEAD"), "hello", {}, {}, ""],
+  ["status 204", http11(), null, { status: 204 }, {}, ""],
+  ["status 304", http11(), null, { status: 304 }, {}, ""],
+]) {
+  for (const withTrailers of [false, true]) {
+    test(`a trailer header is left out with ${name}${withTrailers ? ", trailers set" : ""}`, async () => {
+      const errors = [];
+      await withServer(
+        async (req, res) => {
+          const response = new Response(typeof body === "function" ? body() : body, {
+            ...init,
+            headers: { trailer: "x-sum", "x-kept": "1", ...init.headers },
+          });
+          if (withTrailers) setTrailers(response, { "x-sum": "abc" });
+          await writeWebResponse(response, res, { onError: (e) => errors.push(e), ...options });
+        },
+        async (port) => {
+          const [head, ...rest] = (await raw(port, request)).split("\r\n\r\n");
+          assert.match(head, new RegExp(`^HTTP/1\\.1 ${init.status ?? 200} `));
+          assert.match(head, /^x-kept: 1$/im);
+          assert.doesNotMatch(head, /^trailer:/im);
+          assert.equal(rest.join("\r\n\r\n"), expected);
+          assert.deepEqual(errors, []);
+        }
+      );
+    });
+  }
+}
+
+test("a trailer header is kept on a chunked response, and its trailers are sent", async () => {
+  await withServer(
+    async (req, res) => {
+      const response = new Response("hello", { headers: { trailer: "x-sum" } });
+      setTrailers(response, { "x-sum": "abc" });
+      await writeWebResponse(response, res);
+    },
+    async (port) => {
+      const { res, body } = await get(port);
+      assert.equal(res.headers.trailer, "x-sum");
+      assert.equal(res.headers["transfer-encoding"], "chunked");
+      assert.equal(body, "hello");
+      assert.equal(res.trailers["x-sum"], "abc");
+    }
+  );
+});
+
+test("bufferLimit leaves content-length off when there is a trailer header", async () => {
+  await withServer(
+    async (req, res) => {
+      await writeWebResponse(new Response("hello", { headers: { trailer: "x-sum" } }), res, { bufferLimit: 100 });
+    },
+    async (port) => {
+      const answer = await raw(port, http11());
+      assert.match(answer, /^trailer: x-sum$/im);
+      assert.match(answer, /^transfer-encoding: chunked$/im);
+      assert.doesNotMatch(answer, /^content-length:/im);
+      assert.match(answer, /\r\n\r\n5\r\nhello\r\n0\r\n\r\n$/);
+    }
+  );
+});
+
+test("a head Node refuses to write is reported and gets a 500, not taken for a client disconnect", async () => {
+  const errors = [];
+  await withServer(
+    async (req, res) => {
+      // A real Response refuses this statusText itself.
+      const response = { status: 200, statusText: "a\u0001b", headers: new Headers(), body: twoChunks() };
+      await writeWebResponse(response, res, { onError: (e) => errors.push(e) });
+    },
+    async (port) => {
+      const answer = await raw(port, http11());
+      assert.match(answer, /^HTTP\/1\.1 500 Internal Server Error\r\n/);
+      assert.deepEqual(errors.map((e) => e.code), ["ERR_INVALID_CHAR"]);
+    }
+  );
 });
