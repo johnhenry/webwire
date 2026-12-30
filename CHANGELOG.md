@@ -2,7 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.1.2 (2026-12-30)
+
+Two cases where a client got no answer. No API changes.
 
 ### Fixed
 
@@ -11,10 +13,12 @@ All notable changes to this project will be documented in this file.
   HTTP/1.0 client. For `HEAD`, 204 and 304, and when `bufferLimit` added a
   `content-length`, `writeWebResponse()` rejected, which is a 500 under
   `toNodeListener()`. Such a response is now sent without the `trailer`
-  header, and `bufferLimit` leaves a response that has one chunked. (#9)
+  header, and `bufferLimit` leaves a response that has one chunked. Fixed
+  in 496ccc3 (#9).
 - **A streamed response whose head Node refuses to write was taken for a
   client disconnect**, so the client waited forever and nothing was
-  reported. It now goes to `onError` and the client gets a 500. (#9)
+  reported. It now goes to `onError` and the client gets a 500. Fixed in
+  496ccc3 (#9).
 
 ## 0.1.1 (2026-12-25)
 
